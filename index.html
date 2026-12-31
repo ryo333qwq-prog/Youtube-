@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube 6画面</title>
+<style>
+:root{color-scheme:light;--bg:#e6e9ec;--fg:#15181b;--btn:#fff;--on:#0067d6}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#000;--fg:#f1f3f5;--btn:#25292e;--on:#4da3ff}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:-apple-system,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#grid{flex:1;min-height:0;display:grid;gap:2px;grid-template:repeat(3,minmax(0,1fr))/repeat(2,minmax(0,1fr))}
+@media (orientation:landscape){#grid{grid-template:repeat(2,minmax(0,1fr))/repeat(3,minmax(0,1fr))}}
+.cell{position:relative;background:#000;color:#888;border:2px solid transparent;display:grid;place-items:center;min-width:0;min-height:0}
+.cell.on{border-color:var(--on)}
+.cell iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#bar{display:flex;gap:3px;padding:4px}
+button{flex:1;min-width:0;height:40px;border:0;border-radius:6px;background:var(--btn);color:var(--fg);font-size:14px}
+button.on{background:var(--on);color:#fff}
+dialog{margin:auto;width:min(92vw,480px);max-height:90dvh;padding:16px;border:0;border-radius:12px;background:var(--bg);color:var(--fg)}
+input{display:block;width:100%;margin:6px 0;padding:8px;font-size:16px}
+dialog button{width:100%;margin-top:6px}
+p{font-size:13px;line-height:1.6}
+</style>
+</head>
+<body>
+<main id="grid"></main>
+<nav id="bar">
+  <button id="play">再生</button>
+  <button id="stop">停止</button>
+  <button id="set">URL</button>
+</nav>
+<dialog id="dlg">
+  <p>YouTubeのURLを貼ってください。下の数字ボタンで、音を出す動画を1つ選べます。</p>
+  <p id="warn" hidden>このままでは再生できません（エラー153）。Webサーバーに置き、https のURLで開いてください。</p>
+  <div id="inputs"></div>
+  <button id="load">読み込む</button>
+</dialog>
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'yt6', cells = [], inputs = [], nums = [], players = [], ready = [];
+let ids = [], sound = -1;
+try { ids = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+function videoId(s) {
+  s = s.trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})/);
+  return m ? m[1] : '';
+}
+
+for (let i = 0; i < 6; i++) {
+  const c = document.createElement('div');
+  c.className = 'cell';
+  c.textContent = i + 1;
+  $('#grid').append(c); cells.push(c);
+
+  const inp = document.createElement('input');
+  inp.placeholder = '動画' + (i + 1) + 'のURL';
+  inp.value = ids[i] ? 'https://youtu.be/' + ids[i] : '';
+  $('#inputs').append(inp); inputs.push(inp);
+
+  const b = document.createElement('button');
+  b.textContent = i + 1;
+  b.onclick = () => setSound(sound === i ? -1 : i);
+  $('#bar').insertBefore(b, $('#set')); nums.push(b);
+}
+
+function setSound(n) {
+  sound = n;
+  nums.forEach((b, i) => {
+    b.classList.toggle('on', i === n);
+    cells[i].classList.toggle('on', i === n);
+    if (!ready[i]) return;
+    if (i === n) { players[i].unMute(); players[i].playVideo(); }
+    else players[i].mute();
+  });
+}
+
+function loadAll() {
+  if (!window.YT || !YT.Player) return;
+  setSound(-1);
+  cells.forEach((c, i) => {
+    if (players[i]) players[i].destroy();
+    players[i] = null; ready[i] = false;
+    c.textContent = i + 1;
+    if (!ids[i]) return;
+    const d = document.createElement('div');
+    c.replaceChildren(d);
+    players[i] = new YT.Player(d, {
+      videoId: ids[i],
+      playerVars: { playsinline: 1, rel: 0, mute: 1 },
+      events: { onReady: e => { e.target.mute(); ready[i] = true; } }
+    });
+  });
+}
+
+const each = f => players.forEach((p, i) => ready[i] && f(p));
+$('#play').onclick = () => each(p => p.playVideo());
+$('#stop').onclick = () => each(p => p.pauseVideo());
+$('#set').onclick = () => $('#dlg').showModal();
+$('#load').onclick = () => {
+  ids = inputs.map(i => videoId(i.value));
+  try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch (e) {}
+  $('#dlg').close();
+  loadAll();
+};
+
+window.onYouTubeIframeAPIReady = loadAll;
+$('#warn').hidden = location.protocol !== 'file:';
+if (!ids.some(Boolean) || location.protocol === 'file:') $('#dlg').showModal();
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
